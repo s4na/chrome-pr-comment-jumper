@@ -139,18 +139,20 @@ function createPanel() {
     panel
   );
 
-  document.addEventListener("click", function (e) {
-    if (panel.classList.contains("open") &&
-        !panel.contains(e.target) &&
-        e.target !== toggle) {
-      panel.classList.remove("open");
-    }
-  });
-
+  document.addEventListener("click", closePanelOnOutsideClick);
   renderCommentList();
 }
 
-let lastCommentSignature = "";
+function closePanelOnOutsideClick(e) {
+  const panel = document.getElementById("pr-comment-jumper-panel");
+  const toggle = document.getElementById("pr-comment-jumper-toggle");
+  if (panel && panel.classList.contains("open") &&
+      !panel.contains(e.target) && e.target !== toggle) {
+    panel.classList.remove("open");
+  }
+}
+
+let lastComments = null;
 
 function renderCommentList() {
   const panel = document.getElementById("pr-comment-jumper-panel");
@@ -160,10 +162,14 @@ function renderCommentList() {
   const countEl = panel.querySelector(".comment-count");
   const comments = deduplicateComments(collectComments(document));
 
-  // Skip re-render if comment list hasn't changed
-  const signature = comments.map(function (c) { return c.author + ":" + c.preview; }).join("|");
-  if (signature === lastCommentSignature) return;
-  lastCommentSignature = signature;
+  // An identical preview can belong to a replacement node after a Turbo update.
+  if (lastComments && comments.length === lastComments.length &&
+      comments.every((c, i) => {
+        const previous = lastComments[i];
+        return c.element === previous.element && c.author === previous.author &&
+          c.preview === previous.preview && c.avatar === previous.avatar && c.type === previous.type;
+      })) return;
+  lastComments = comments;
 
   if (comments.length === 0) {
     body.innerHTML = '<div class="panel-empty">No comments found</div>';
@@ -214,7 +220,6 @@ function renderCommentList() {
       } else {
         // Element was removed from DOM (e.g. tab switch, Turbo update);
         // re-collect comments and re-render the list
-        lastCommentSignature = "";
         renderCommentList();
       }
     });
@@ -228,7 +233,6 @@ function togglePanel() {
   if (panel.classList.contains("open")) {
     panel.classList.remove("open");
   } else {
-    lastCommentSignature = "";
     renderCommentList();
     panel.classList.add("open");
   }
@@ -286,10 +290,10 @@ function setupObserver() {
 
   let debounceTimer = null;
   const observer = new MutationObserver(function (mutations) {
-    const hasNewComments = mutations.some(function (m) {
-      return m.addedNodes.length > 0;
-    });
-    if (hasNewComments) {
+    const panel = document.getElementById("pr-comment-jumper-panel");
+    if (!panel || !panel.classList.contains("open")) return;
+    // Don't schedule another render for mutations made by the panel itself.
+    if (mutations.some((mutation) => !panel.contains(mutation.target))) {
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(function () {
         const panel = document.getElementById("pr-comment-jumper-panel");
@@ -319,12 +323,13 @@ function init() {
   if (lastInitUrl === window.location.href && document.getElementById("pr-comment-jumper-panel")) return;
   lastInitUrl = window.location.href;
 
-  lastCommentSignature = "";
+  lastComments = null;
   createPanel();
   setupObserver();
 }
 
 function cleanup() {
+  document.removeEventListener("click", closePanelOnOutsideClick);
   if (floatingActionObserver) {
     floatingActionObserver.disconnect();
     floatingActionObserver = null;
@@ -342,7 +347,7 @@ function cleanup() {
     currentObserver = null;
   }
   lastInitUrl = null;
-  lastCommentSignature = "";
+  lastComments = null;
 }
 
 // GitHub SPA navigation support

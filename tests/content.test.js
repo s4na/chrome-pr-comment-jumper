@@ -225,3 +225,53 @@ describe("registerFloatingAction", () => {
     expect(document.querySelectorAll("#" + FLOATING_ACTION_CONTAINER_ID)).toHaveLength(1);
   });
 });
+
+describe("comment panel updates", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    global.ResizeObserver = class { observe() {} disconnect() {} };
+    jest.spyOn(window, "scrollBy").mockImplementation(() => {});
+    document.body.innerHTML = "";
+    history.replaceState(null, "", "/owner/repo/pull/1");
+    document.dispatchEvent(new Event("turbo:load"));
+    document.getElementById("pr-comment-jumper-toggle").click();
+  });
+
+  afterEach(() => {
+    history.replaceState(null, "", "/");
+    document.dispatchEvent(new Event("turbo:load"));
+    document.body.innerHTML = "";
+    delete global.ResizeObserver;
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  async function flushChanges() {
+    await Promise.resolve(); // Deliver MutationObserver records before the debounce.
+    jest.advanceTimersByTime(300);
+  }
+
+  test("shows an empty state initially and after removing the last comment", async () => {
+    expect(document.querySelector(".panel-empty").textContent).toBe("No comments found");
+    document.body.insertAdjacentHTML("beforeend",
+      '<div class="timeline-comment"><div class="comment-body">Hello</div></div>');
+    await flushChanges();
+    expect(document.querySelector(".comment-count").textContent).toBe("1 comment");
+    document.querySelector(".timeline-comment").remove();
+    await flushChanges();
+    expect(document.querySelector(".comment-item")).toBeNull();
+    expect(document.querySelector(".panel-empty").textContent).toBe("No comments found");
+  });
+
+  test("jumps to a replacement comment with identical text on the first click", async () => {
+    document.body.insertAdjacentHTML("beforeend",
+      '<div class="timeline-comment"><div class="comment-body">Hello</div></div>');
+    await flushChanges();
+    const original = document.querySelector(".timeline-comment");
+    const replacement = original.cloneNode(true);
+    original.replaceWith(replacement);
+    await flushChanges();
+    document.querySelector(".comment-item").click();
+    expect(replacement.classList.contains("pr-comment-jumper-highlight")).toBe(true);
+  });
+});
